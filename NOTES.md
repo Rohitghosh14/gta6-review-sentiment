@@ -306,6 +306,28 @@ The trained model is already in memory while the script runs. `joblib.dump` save
 ### Step 28c: `predict.py`
 Loads the saved model, cleans new text with the same `clean_text`, returns label and probabilities.
 
+
+### Step 28d: train.py vs predict.py (my question)
+
+**Q: If predict.py loads the model and predicts new reviews, why do we need train.py?**
+`train.py` is the school where the model learns. `predict.py` is the job where the trained model is used.
+
+| | `train.py` | `predict.py` |
+|---|---|---|
+| Needs data with answers (labels)? | Yes | No |
+| Does the model learn? | Yes (`fit`) | No, only predicts |
+| Speed | Slow (about a minute) | Fast (instant) |
+| Runs how often? | Rarely: new data or new settings | Every time someone wants a prediction |
+| Output | `baseline_lr.joblib` | label + confidence |
+
+```
+train.py:    data + answers → fit → save .joblib
+predict.py:  load .joblib → new review → label
+```
+Without `train.py` there would be no `.joblib` file for `predict.py` to load.
+Output note: `np.float64(0.63)` is just how numpy prints a number; use `float(p)` to show a plain `0.63`.
+Test result: "Great graphics but the story is weak and it has bugs." → mixed (0.63), negative 0.30, positive 0.07.
+
 ---
 
 ## Final results (test set)
@@ -382,8 +404,72 @@ Loads the saved model, cleans new text with the same `clean_text`, returns label
 
 ---
 
-## Next: Level 2, review-bomb detector
+## Level 2: Review-bomb detector (notebook 04_review_bomb.ipynb)
 
-Idea: score says 0 but the text sounds positive about the game → suspicious.
-Plan: VADER sentiment (compound score -1 to +1) → compare with score → flag mismatches → read them.
-VADER misses sarcasm and gaming slang, so it is a clue, not a verdict.
+**Question:** can we find reviews where the score doesn't tell the truth about the game?
+I wrote my own thoughts first: "how would I find them?" and "how could I be wrong?"
+
+### Step 29-30: VADER as a second opinion
+- VADER gives a compound score from -1 to +1 from a word dictionary plus rules ("not", "!!!", CAPS). It learns nothing from our data, so it's independent of the scores.
+- `df["vader"] = df["clean_text"].apply(lambda t: sia.polarity_scores(t)["compound"])`
+- Average VADER: negative -0.09, mixed 0.18, positive 0.58 (goes the right way).
+- Flag rule 1: score <= 1 and VADER >= 0.5 -> 3,618 flagged (9.25%). Reading 10 flags: only about 1 was a real mismatch.
+- VADER was fooled by complaints with positive words ("waited 13 years") and sarcasm ("10 out of 10... boring").
+- **Lesson:** my first definition (score and text disagree) was too narrow. A weak clue is still useful when combined with others.
+- My idea (count positive and negative words with weights) is exactly how VADER works.
+
+### Step 31: "Didn't play" reviews
+- Version 1 pattern found 643 (1.6%), average score 7.12, with 362 tens: it caught fans writing about haters, not the writer's own status.
+- Version 2: first-person only, `\bi haven't played` ... `\bi never played(?! again)`. Found 98 (0.25%), about 3-4 of 10 samples real.
+- Regex notes: `|` = or, `\b` = word start/end, `?` = optional, `(?! again)` = not followed by " again" (negative lookahead).
+- `str.contains(pat, case=False, regex=True)`: `.str` applies text functions to every row, `case=False` ignores capitals, `regex=True` reads the pattern (otherwise it searches the exact characters).
+- I found myself that "I never played again" would be a false match.
+- **Lesson:** word rules match words, not meaning. Even a perfect rule covers under 1% of the data. Know when to stop polishing.
+
+### Step 32: What did Level 1 learn?
+Top words of the model (`clf.coef_`): negative: worst, boring, trash, refund, simulator, woke, feminist; positive: masterpiece, amazing, haters, complaining; mixed: but, mid, average.
+I spotted off-topic words myself: refund, feminist, haters, complaining. My guess "pc" was NOT in the top 20, so always check with data.
+
+### Step 33: Word groups (culture, platform, about reviewers)
+| Group | Reviews | Avg score |
+|---|---|---|
+| culture (woke, feminist, agenda) | 4,317 (11%) | 2.22 (but 443 tens: defenders use the same words) |
+| platform_purchase (refund, pc port) | 1,700 (4.4%) | 1.90 |
+| about_reviewers (haters, review bomb) | 2,433 (6.2%) | 8.57 (fans writing about haters) |
+
+**Understanding the 4 lines:** `m = str.contains(...)` makes a True/False list; `df[name] = m` saves it as a column; `m.sum()` = number of matches; `m.mean()` = share (True=1, False=0); `df.loc[m, "score"].value_counts().sort_index().to_dict()` = "score: how many reviews" for matched rows only. The scores are the reviewers' own, we never assign them.
+
+### Step 34: Combine clues (hater side, score <= 1)
+- Clues: vader_mismatch, not_played, culture, platform_purchase; `df[clues].sum(axis=1)` counts them per review.
+- Table covers only the 15,513 low-score reviews (9,027 with 0 clues, 5,459 with 1, 960 with 2, 66 with 3, 1 with 4). The other 23,584 reviews (score 2-10) are not in it by design. Suspicious = low score + 1 or more clues = 6,486 (16.6% of all).
+- Clue frequency in low-score reviews: vader 23.3%, culture 18.3%, platform 7.1%, not_played 0.2%.
+- 0-clue reviews looked like honest gameplay complaints. 1-clue was noisy ("refund requested" inside an honest review = false positive). A culture-war review with no listed words was missed (false negative).
+
+### Step 35: Fan side (score >= 9)
+- 14,004 reviews; 2,958 (21%) had 1+ clues, mostly `about_reviewers` (1,971).
+- Samples showed real fans who also mention haters, so these are **reactive** reviews, not dishonest scores. The fan side is smaller and cleaner than the hater side.
+
+### Step 36: Does removing suspicious reviews help? (experiment)
+Same split, same test set, train with and without the 5,157 suspicious hater-side reviews:
+| Train | Rows | Accuracy | Mixed F1 | Macro F1 |
+|---|---|---|---|---|
+| All | 31,273 | 0.820 | 0.352 | **0.703** |
+| Without suspicious | 26,116 | 0.795 | 0.351 | 0.690 |
+
+**Result:** removing them did NOT help (slightly worse). The clue columns come from fixed rules, so using them before the split is safe.
+
+### Level 2 conclusions
+1. A "score vs text mismatch" definition is too narrow.
+2. The clues find interesting reviews (culture words, platform anger, defenders), but removing them does not improve the model.
+3. The detector only covers one definition of review-bomb; rules miss meaning (sarcasm, context).
+4. This points to Level 3: a model that understands context.
+5. Limits to mention in the README: rule-based clues, English only, noisy flags (about 1 real in 10 for VADER).
+
+**Terms:** false positive = flagged but honest; false negative = real case missed; precision = of flagged, how many are real; recall = of real cases, how many found.
+
+**Questions I asked in Level 2:** what do count 39097 and 3618 mean? why only low-score reviews in the clue table? how does `{0: 2264, ...}` come? what does each parameter of `str.contains` do? should we do both sides?
+
+---
+
+## Next: Level 3, transformers
+I want to learn it from zero: what an embedding is, what a transformer does, how fine-tuning works, and why it could beat TF-IDF on mixed reviews. Fine-tune a small multilingual model on the RTX 4050 and compare with the 0.703 baseline.
