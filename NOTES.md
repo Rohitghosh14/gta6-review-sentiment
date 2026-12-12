@@ -471,5 +471,140 @@ Same split, same test set, train with and without the 5,157 suspicious hater-sid
 
 ---
 
-## Next: Level 3, transformers
-I want to learn it from zero: what an embedding is, what a transformer does, how fine-tuning works, and why it could beat TF-IDF on mixed reviews. Fine-tune a small multilingual model on the RTX 4050 and compare with the 0.703 baseline.
+## Level 3: Transformers (notebooks 05, 06, 07_final_test)
+
+### Topic 1: Embedding
+- A word becomes a list of numbers = a position on a map; similar words sit close, different words far.
+- TF-IDF gives every word its own column (strangers); an embedding makes "amazing" a neighbour of "great", so what is learned about one carries over.
+- Toy code: positions in a dict, distance = `np.sqrt(((a - b) ** 2).sum())`. great-amazing 0.14, great-awful 2.34.
+
+### Topic 2: How positions are learned
+- Words used in similar surroundings get similar positions ("the company it keeps"). Hide a word, predict it from its neighbours: plain text gives free labels.
+- `range(max(0, i - 2), min(len(words), i + 3))` = up to 2 words before and after position i (max/min keep it inside the sentence).
+- A fixed window of 2 misses far clues ("hate" far from the blank in "this is a ___ game"). The model must look at the whole sentence: attention.
+
+### Topic 3: Attention and softmax
+- Steps: dot product (similarity) -> softmax (percentages) -> weighted mix of vectors.
+- Softmax: `exp(score_i) / sum(exp(scores))`. exp makes everything positive and rewards the leader; scores [2,1,0] -> 66.5%, 24.5%, 9%. Equal scores [1,1,1] -> 33.3% each. Multiplying all scores by the same number does not change the winner.
+- "boring" in "the story is boring" focuses 14% the, 24% story, 16% is, 46% itself (toy numbers).
+
+### Topic 4: Same word, different meaning (contextual embedding)
+- "bank" = [0.5, 0.5]. Looking at river [1,0] gives [0.75, 0.25]; looking at loan [0,1] gives [0.25, 0.75]. The word moves towards the neighbour it looks at.
+- If river = [2,0], weights become 0.62 / 0.38 and bank moves to [1.43, 0.19].
+
+### Topic 5: Transformer = attention stacked
+- `S = X @ X.T` (every word vs every word), softmax per row, `W @ X`; repeat in layers.
+- My toy collapsed: after 2 layers all four words were the same point [-0.17, 0.49], because repeated averaging pulls everything to the mean (paint mixing). Real transformers add skip connections (`X + W @ X`), learned query/key/value projections and more parts.
+- Why: each layer only averages; a skip connection keeps each word's own identity.
+
+### Topic 6: Pre-training vs fine-tuning
+- Pre-training (others, huge text) = the graduate who already knows English. Fine-tuning (us, our reviews) = two weeks of job training. Much cheaper than training from zero.
+
+### Step 37: Install
+- `uv add torch` with the CUDA index in pyproject.toml (`[[tool.uv.index]]` cu128, `[tool.uv.sources]`), then `uv add transformers accelerate`.
+- Test: `torch.__version__` = 2.11.0+cu128 (the `+cu128` means GPU build; `+cpu` would be CPU only), `torch.cuda.is_available()` = True, RTX 4050 6 GB.
+- `nvidia-smi` shows the driver's maximum CUDA version (13.4); older CUDA builds still run.
+
+### Topic 7-8: Tokens and length
+- A tokenizer cuts text into pieces (`unplayable` = `un` + `##play` + `##able`; `!!!` = 3 tokens) and gives each an ID; `[CLS]` and `[SEP]` mark start and end. Handles misspellings and new words better than TF-IDF.
+- Reviews average about 1.6 tokens per word (median 61 tokens vs 39 words). Share longer than 64 / 128 / 256 / 512 tokens: 47% / 24% / 9.5% / 2.8%.
+- At 128 tokens, 40% of mixed reviews are cut (negative 23%, positive 21%); at 256: 20% / 9% / 8%.
+- Attention memory grows with length squared (the n x n table): 4 tokens = 16 cells, 400 tokens = 160,000. Candidate lengths are powers of 2; the real limit is found by testing and watching `nvidia-smi`.
+
+### Topic 9: Body + head
+- `AutoModelForSequenceClassification` = pre-trained body + a new random head (`pre_classifier`, `classifier`). DistilBERT multilingual has 135.3M parameters, most of them the embedding table.
+- Untrained output is about 33% each. Logits = raw scores, softmax turns them into percentages.
+- LOAD REPORT: UNEXPECTED = leftover pre-training parts (ignore); MISSING = our new head (expected). The Windows symlink warning is harmless.
+
+### Topic 10: Data for fine-tuning
+- Same grouped split as Level 1 (seed 42): train 31,273, test 7,824, 0 reviewers in both.
+- A `Dataset` class needs `__init__`, `__len__`, `__getitem__`. Tokenize once, pad later per batch (`DataCollatorWithPadding`) to save memory. Items hold `input_ids`, `attention_mask`, `labels`.
+- `GroupShuffleSplit` picks reviewers, so a person's PS5 and Xbox reviews always go to the same side.
+
+### Topic 11: How a model learns
+- Loop: guess -> loss -> adjust. Learning rate = step size, batch = reviews per step, epoch = one pass over all training reviews (31,273 / 16 = about 1,955 steps).
+- Toy: `loss = (w - 3)**2`, `grad = 2*(w - 3)`, `w = w - lr*grad`. Each step multiplies the distance to the goal by (1 - 2 lr): lr 0.5 lands in one step, lr 1.1 diverges (-15.6, loss 239). Fine-tuning uses a tiny lr (2e-5) so it does not wreck what the model already knows.
+
+### Step 38-39: Smoke test and first full run
+- Smoke test: 2,000 reviews, 125 steps, 13 s, macro F1 0.484. It proves the pipeline works; initial loss of a 3-class guess is ln 3 = 1.10.
+- Full run (28,145 fit + 3,128 validation by reviewer, 3 epochs, 9.5 min): validation macro F1 0.639 -> 0.713 -> 0.711; training loss fell, validation loss rose after epoch 1 (mild overfitting).
+- Validation set is carved from train (grouped), so the test set stays untouched. Validation and test scores are on different sets and cannot be compared directly.
+
+### Step 40-41: Per-class check and weighted loss
+- Without weights: mixed recall 0.290, precision 0.440, F1 0.349; 190 of 314 mixed called negative.
+- Weighted `CrossEntropyLoss` (weights = len / (3 x class count) = [0.67, 3.33, 0.83]) through a `WeightedTrainer` that overrides `compute_loss`: macro F1 0.711 -> 0.729, mixed recall 0.290 -> 0.583, mixed F1 0.349 -> 0.440; accuracy 0.844 -> 0.813. Same trade-off as Level 1.
+- Change only one thing per experiment so the cause is clear.
+
+### Step 42: max_length 256 and the slow-GPU lesson
+- 256 tokens: macro F1 0.733, mixed F1 0.437, 12 min; 128 tokens: 0.729-0.733, mixed F1 0.440, 8 min. No gain, so the hypothesis "cut-off text hurts mixed" was wrong. Decision: 128 tokens.
+- First 256 attempt ran at 0.35 it/s (est. 4 h). `nvidia-smi` showed 5,123 MiB of 6,141 used at GPU-Util 0%: old models still held in notebook variables, plus Ollama running on the GPU. Windows spills to RAM when GPU memory is full, so it slows instead of crashing.
+- Fix: restart the kernel (memory drops to 0 MiB), stop Ollama (`ollama ps`, `ollama stop`), close games/launchers, check `nvidia-smi` before every run. Long runs are safer as scripts, which free memory when they end.
+- The blue progress bar comes from `tqdm`, drawn automatically by the Trainer.
+
+### Step 43: Final run
+- `save_strategy="epoch"`, `save_total_limit=1`, `load_best_model_at_end=True`, `metric_for_best_model="macro_f1"`, then `trainer.save_model` and `tok.save_pretrained` to `models/finetune_128`. Epoch 2 was best (validation macro F1 0.733, lowest validation loss 0.566).
+- Load later with `AutoModelForSequenceClassification.from_pretrained("../models/finetune_128")`, no retraining needed.
+
+### Step 44: The one-time test (7,824 reviews, same as Level 1)
+| | Level 1 | Level 3 |
+|---|---|---|
+| Accuracy | 0.820 | 0.803 |
+| Macro F1 | 0.703 | 0.701 |
+| Mixed recall / precision / F1 | 0.370 / 0.336 / 0.352 | 0.461 / 0.303 / 0.366 |
+| Negative F1 | 0.847 | 0.834 |
+| Positive F1 | 0.909 | 0.903 |
+- The transformer did not beat TF-IDF; it is a tie. Validation macro F1 (0.733) overestimated the test score (0.701): small validation set (314 mixed) and the best epoch was picked on it.
+
+### Step 45: Where the two models disagree
+- Both right 5,803; only transformer 479; only Level 1 616; both wrong 926 (sums to 7,824). They agree on 86%; the 926 shared errors are likely noisy-border labels.
+- Samples that only the transformer got right: some real "good then bad" structure, some mostly negative text called mixed because of the weighted loss.
+
+### Step 46-47: Code cleanup
+- Moved `ReviewDataset`, `make_ds(df, tok, max_length)`, `compute_metrics`, `balanced_weights(y)` and `WeightedTrainer(class_weights=...)` into `src/gta_review_intelligence/transformer.py`. Anything a function needs should come in as an argument, not a hidden global.
+- `balanced_weights([0,0,1,2,2,2])` = [1.0, 2.0, 0.667] (counts [2,1,3], 6 / (3 x count)).
+- Keep markdown notes in notebooks when tidying; delete only repeated code cells.
+
+### Git lessons
+- `.gitignore` does not affect files already tracked; `git rm -r --cached` stops tracking but keeps the file on disk.
+- Commit a snapshot before deleting or merging; `git rm` refuses files with uncommitted changes (do not use `-f`).
+- Get one old file back: `git log --oneline -- <file>`, then `git show <id>:<file> > old.ipynb` or `git checkout <id> -- <file>`. Only committed work can be recovered.
+- Order for the merge: `git rm` the old 07 first, then `git mv` 08_final_test to 07_final_test.
+
+---
+
+## More important points (Levels 2-3)
+1. A hypothesis that sounds logical can be wrong; test it (256 tokens, removing suspicious reviews, "pc" not in top words).
+2. A weak clue is still useful when combined with others, but measure how often it is wrong by reading samples.
+3. Check `nvidia-smi` before every GPU run: who uses the memory, and is GPU-Util 0% while memory is full?
+4. Validation is for choosing; the test set is for one final honest number. Choosing the best epoch on a small validation set makes it optimistic.
+5. A bigger model is not automatically better; report cost (time, parameters) next to the score.
+6. Change one setting per experiment.
+7. Honest negative results belong in the README.
+
+---
+
+## Practice questions, Levels 2-3 (with answers)
+
+46. Why is VADER a good second opinion? *It never saw our scores, so its disagreement is informative.*
+47. Why does removing "suspicious" reviews lower negative recall? *Many removed reviews were honest negatives, so the model lost examples and words like "refund".*
+48. Why does TF-IDF fail to see that "amazing" and "great" are similar, but an embedding does not? *TF-IDF gives each word its own column; an embedding gives positions where similar words are close.*
+49. Why can a model learn word meaning from plain text? *The surrounding words act as free labels.*
+50. In "this is a ___ game", why can't the model choose between good and awful? *The neighbours carry no feeling; a clue further away is needed.*
+51. Why do we need softmax in attention? *It turns similarity scores into percentages that add to 100%.*
+52. If all scores are equal, what does softmax give? *Equal shares (33% for three words): nothing stands out.*
+53. Why does "bank" end in two places? *It mixes in different neighbours (river or loan).*
+54. Why does repeated averaging make every word identical? *Averages sit between the originals, so words move closer every round.*
+55. Pre-training vs fine-tuning? *Learning language from huge text vs learning our task from our labelled reviews.*
+56. What does `+cu128` mean? *A torch build with CUDA 12.8 GPU support.*
+57. Why is "unplayable" split into pieces? *Known pieces give meaning even to new or misspelled words.*
+58. Why does longer input use so much more memory? *Attention builds an n x n table.*
+59. Why are the head's first outputs random? *The head is new and has never seen a label.*
+60. Why must the test set be the same reviews as Level 1? *So any score difference comes from the model, not an easier test.*
+61. Why a very small learning rate in fine-tuning? *Big steps would wreck the pre-trained weights.*
+62. Why not check the test set after every epoch? *It would be used to choose settings and stop being honest.*
+63. Why did negative recall fall when mixed was weighted more? *The model got braver about "mixed", so close negatives moved there.*
+64. Why can Ollama and training both slow down? *They share the same 6 GB GPU memory and compute.*
+65. Why choose the best epoch by validation, not test? *Test must stay untouched for one honest final number.*
+66. Why did validation (0.733) look better than test (0.701)? *Small validation set and the best epoch was chosen on it.*
+67. Why pass the tokenizer into `make_ds`? *No hidden globals: a function should get what it needs as arguments.*
+68. Why commit before deleting? *Only committed work can be restored.*
