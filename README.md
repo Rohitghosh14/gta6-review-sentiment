@@ -76,8 +76,23 @@ Further findings:
 - The two models agree on 86% of test reviews (both right 5,803; only transformer 479; only Level 1 616; both wrong 926). The 926 shared errors are likely noisy-border labels
 - Part of the transformer's mixed gain comes from the weighted loss (more "mixed" predictions), not only from reading context
 
+## All languages: does a multilingual model help?
+Level 1 used English only. I rebuilt the dataset with all languages (50,801 reviews), made a new grouped split (40,645 train / 10,156 test) and compared TF-IDF + Logistic Regression with the multilingual DistilBERT (same settings as Level 3: weighted loss, 128 tokens, best epoch by validation macro F1, 17 min). Test set used once.
+
+| Test macro F1 | Reviews | Mixed | Language-only baseline | TF-IDF | DistilBERT | Gain (95% bootstrap range) |
+|---|---|---|---|---|---|---|
+| All | 10,156 | 983 | 0.339 | 0.693 | **0.704** | +0.010 (-0.001 to +0.022) |
+| English | 7,819 | 779 | 0.221 | 0.705 | 0.708 | +0.004 (-0.009 to +0.016) |
+| Spanish | 1,106 | 117 | 0.218 | 0.626 | **0.687** | **+0.062 (+0.028 to +0.097)** |
+| Portuguese | 605 | 38 | 0.283 | 0.706 | 0.702 | -0.005 (-0.073 to +0.054) |
+| Other | 626 | 49 | 0.246 | 0.632 | 0.637 | +0.006 (-0.049 to +0.060) |
+
+- The "language-only baseline" predicts each language's most common label and ignores the text; both models score far above it, so they read the text and do not just use "Portuguese reviews are mostly positive"
+- Only **Spanish** shows a clear gain: the bootstrap range stays above 0 and the transformer won in 100% of 1,000 resamples. Everywhere else the ranges include 0, so those are ties
+- Caveats: one split and one seed; Spanish has only 117 mixed reviews; the bootstrap treats reviews as independent although some reviewers posted twice, so the ranges are slightly too narrow
+
 ## What I would do next
-- Try the multilingual model on all languages (Spanish, Portuguese were dropped for the baseline)
+- Repeat the Spanish comparison with several seeds, and with more Spanish data if available
 - Test a simple ensemble of the two models, since they disagree on 14% of reviews
 - Relabel by a less arbitrary rule, or predict the score as an ordered target, to reduce border noise
 

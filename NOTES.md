@@ -608,3 +608,54 @@ Same split, same test set, train with and without the 5,157 suspicious hater-sid
 66. Why did validation (0.733) look better than test (0.701)? *Small validation set and the best epoch was chosen on it.*
 67. Why pass the tokenizer into `make_ds`? *No hidden globals: a function should get what it needs as arguments.*
 68. Why commit before deleting? *Only committed work can be restored.*
+
+
+---
+
+## Optional part: all languages (notebook 08_all_languages.ipynb)
+
+**Question:** Level 1 dropped Spanish, Portuguese and others (23%). Does a multilingual transformer help on all languages?
+
+### Step 50: Rebuild all languages from raw
+- `data/raw` was never changed, so we rebuilt from it: dedup + conflict removal (51,385 -> 50,801), `get_lang`, `clean_text`, `make_label` imported from the package, saved to `ALL_PATH` (added to config.py). English count 39,097 matched Level 1 exactly. Languages: en 39,097, es 5,627, pt 2,871, fr 977, de 398, ru 328, tr 275.
+- `n_scores = df.groupby(key)["score"].transform("nunique")`: for every row, how many different scores its (review_id, review_text) group has. `transform` writes it on every row (same length as df); `agg` would give one number per group. `df[n_scores == 1]` keeps only reviews whose copies agree (or that have no copy); groups with different scores (the 41 conflicts) disappear.
+
+### Step 51: TF-IDF baseline on all languages
+- New grouped split: 40,645 train / 10,156 test, 0 reviewers in both. The test set differs from Level 1, so scores are only compared on this test set.
+- Overall macro F1 0.693; en 0.705, es 0.626, other 0.632, pt 0.706 (pt has only 38 mixed reviews, so it is noisy).
+
+### Step 52: Fine-tune on all languages
+- 36,587 fit / 4,058 validation, 17 min (6,861 steps), validation macro F1 0.678 -> 0.699 -> 0.702 (best epoch 3), validation loss rose at epoch 3 (0.616 -> 0.699). Saved in `models/finetune_all_128` so the English model is not overwritten.
+- DistilBERT = smaller student copy of BERT (6 vs 12 layers), about 40% smaller and 60% faster; "multilingual-cased" = about 100 languages, keeps capitals.
+- TrainingArguments: epochs, batch sizes, learning rate, fp16, `eval_strategy` and `save_strategy` both "epoch" (needed so a score exists for every saved checkpoint), `load_best_model_at_end`, `metric_for_best_model="macro_f1"`.
+- `map(LABEL2ID)` turns label words into 0/1/2. `id2label={v: k for k, v in LABEL2ID.items()}` flips the dictionary.
+
+### Step 53: One-time test per language
+| Group | n | Mixed | Lazy | TF-IDF | Transformer |
+|---|---|---|---|---|---|
+| all | 10,156 | 983 | 0.339 | 0.693 | 0.704 |
+| en | 7,819 | 779 | 0.221 | 0.705 | 0.708 |
+| es | 1,106 | 117 | 0.218 | 0.626 | 0.687 |
+| other | 626 | 49 | 0.246 | 0.632 | 0.637 |
+| pt | 605 | 38 | 0.283 | 0.706 | 0.702 |
+- Transformer overall: accuracy 0.806, macro F1 0.704, mixed recall 0.474 / precision 0.320 / F1 0.382.
+- Lazy baseline = each language's most common train label, ignoring the text. Both models far above it, so they read the text.
+
+### Step 54: Bootstrap (is the Spanish gain real?)
+- Redraw the test reviews with replacement 1,000 times and recompute (transformer F1 - TF-IDF F1). Without replacement, a same-size sample would be the same reviews reshuffled, so the score would never change.
+- Output per group = (mean difference, (2.5%, 97.5% range), share of redraws the transformer wins):
+  es +0.062 (0.028 to 0.097) 100%; en +0.004 (-0.009 to 0.016) 73%; pt -0.005 (-0.073 to 0.054) 44%; other +0.006 (-0.049 to 0.060) 59%; all +0.010 (-0.001 to 0.022) 95.5%.
+- Only Spanish has a range above 0. Overall is borderline. Caveats: one split and seed, 117 Spanish mixed reviews, reviewers not independent.
+- The array style in the output is just how numpy prints (np.float64 and arrays); `float(x)` or `.tolist()` prints plain numbers.
+
+### Conclusion of the optional part
+The multilingual transformer clearly helps Spanish (+0.06 macro F1), is borderline overall (+0.01) and ties elsewhere. It supports the idea that a multilingual model shares knowledge across languages where TF-IDF has little data.
+
+### Practice questions
+69. Why can we rebuild the all-language data? *`data/raw` was never changed.*
+70. Why does a review with no copy pass `n_scores == 1`? *Its group has one row and one score.*
+71. Why compare models on the same new test set and not with Level 1's 0.703? *The data and split changed, so the test reviews differ.*
+72. Why save to a new folder (`finetune_all_128`)? *Keep the English model that produced the Level 3 result.*
+73. Why must save and eval strategy match with `load_best_model_at_end`? *Each saved checkpoint needs a score from the same moment.*
+74. Why a lazy baseline? *It shows how much of the score comes from language alone, not from reading text.*
+75. Why resample with replacement in a bootstrap? *It makes each sample different; without replacement we would get the same reviews every time.*
