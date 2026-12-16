@@ -11,3 +11,5 @@ models/
 
 # Virtual environments
 .venv
+
+.env
