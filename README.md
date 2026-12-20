@@ -2,6 +2,20 @@
 
 **A fine-tuned transformer matched a simple TF-IDF + Logistic Regression baseline on 50K GTA VI user reviews (macro F1 0.701 vs 0.703). Both hit the same ceiling around 0.70, caused by noisy class borders in the labels, not by the model.**
 
+## In 2 minutes
+
+**Review Reader** is the interactive companion app for this project: paste any GTA VI Metacritic review, choose `PS5` or `Xbox Series X`, pick any of the three saved models, and press **Analyse** to inspect class probabilities, TF-IDF top words, and honest failure warnings.
+
+From `51,385` scraped Metacritic rows (`50,801` cleaned across negative `0-3`, mixed `4-6`, positive `7-10`), DistilBERT (`0.701` macro F1) matched TF-IDF + Logistic Regression (`0.703`) on the English test set (`7,824` reviews), while multilingual DistilBERT lifted Spanish on the all-language test set (`10,156` reviews) from **0.626 to 0.687 (+0.061; bootstrap range +0.028 to +0.097)** (`0.704` vs `0.693` overall).
+
+Demo video: link to be added
+
+```powershell
+uv sync --group app
+npm --prefix app/frontend ci
+.\app\start.ps1
+```
+
 Classifying Metacritic user reviews of Grand Theft Auto VI (PS5 and Xbox Series X) as negative, mixed or positive, with sklearn Pipelines (Level 1), a rule-based review-bomb analysis (Level 2) and a fine-tuned DistilBERT (Level 3).
 
 ## Data

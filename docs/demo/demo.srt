@@ -1,0 +1,19 @@
+1
+00:00:00,312 --> 00:00:17,422
+Meet Review Reader: GTA VI Metacritic sentiment across PS5 & Xbox Series X. 50,801 cleaned reviews: negative (0-3), mixed (4-6), positive (7-10).
+
+2
+00:00:17,626 --> 00:00:49,086
+TF-IDF (0.703 F1) tied DistilBERT (0.701 F1). Spanish gain across 10,156 reviews: 0.626 to 0.687 (+0.061; bootstrap range +0.028 to +0.097).
+
+3
+00:00:49,293 --> 00:01:39,383
+Live Analyser: sample chips, PS5 / Xbox Series X toggle, TF-IDF top words, ThinkingOrb loading indicator, and Multilingual support for Spanish.
+
+4
+00:01:39,587 --> 00:01:59,867
+Mixed reviews stay weakest (0.352 TF-IDF, 0.366 DistilBERT F1) due to overlapping 3 vs 4 borders; sentiment classifier only, not a review-bomb detector.
+
+5
+00:02:00,076 --> 00:02:09,576
+Run locally: uv sync --group app, npm --prefix app/frontend ci, .\app\start.ps1. Code: app/api/ & app/frontend/.

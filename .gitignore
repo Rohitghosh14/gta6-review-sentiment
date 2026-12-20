@@ -13,3 +13,19 @@ models/
 .venv
 
 .env
+
+# Raw 4K source artwork (never commit originals)
+app/frontend/src/assets/source/
+app/frontend/node_modules/
+app/frontend/dist/
+app/.hallmark/
+app/.playwright-cli/
+app/.pytest_cache/
+
+# Local-only promotional artwork, video renders, and screenshots showing artwork
+app/frontend/src/assets/optimized/
+app/design/screenshots/
+docs/demo/demo.mp4
+docs/demo/poster.jpg
+
+

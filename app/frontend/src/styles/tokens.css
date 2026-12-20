@@ -1,0 +1,75 @@
+/* Hallmark · v2.0.0 · genre: atmospheric · theme: custom (Vice City dusk palette sampled via KMeans from hero artwork) */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, cut decorative glow, eyebrows, and non-result accents so sentiment labels carry the only colour */
+
+:root {
+  /* Sampled dusk violet-black base from Jason_and_Lucia_Robbery_landscape.jpg */
+  --bg-page: #130e19;
+  --bg-surface: #1b1424;
+  --bg-raised: #251c31;
+  --bg-scrim: rgba(19, 14, 25, 0.94);
+  --bg-scrim-soft: rgba(19, 14, 25, 0.68);
+  --bg-scrim-clear: rgba(19, 14, 25, 0.08);
+  --bg-scrim-mobile: rgba(19, 14, 25, 0.88);
+  --bg-scrim-band: rgba(19, 14, 25, 0.9);
+  --bg-scrim-band-strong: rgba(19, 14, 25, 0.94);
+
+  --ink-primary: #f4edf5;
+  --ink-secondary: #cbc0d4;
+  --ink-muted: #a696b6;
+  --ink-inverse: #130e19;
+
+  --border-hairline: #362a45;
+  --border-control: #7c6b92;
+
+  /* Neutral primary control tokens (off-white CTA, dark ink) */
+  --cta-bg: #f4edf5;
+  --cta-hover: #e4d9e8;
+  --control-active: #e7dce9;
+  --metric-ink: #e9dfd6;
+
+  /* Result colors: pink, amber, and cyan are reserved strictly for the three sentiment labels */
+  --sentiment-negative: #ff6b98;
+  --sentiment-mixed: #f0b265;
+  --sentiment-positive: #5cd6d2;
+
+  --color-focus: #f4edf5;
+
+  /* Typography (3 self-hosted families) */
+  --font-display: 'Big Shoulders Display', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* Type scale */
+  --text-hero: clamp(2.75rem, 5.2vw, 4.75rem);
+  --text-section: clamp(2.125rem, 3.4vw, 2.85rem);
+  --text-verdict: clamp(2.35rem, 3.6vw, 3.35rem);
+  --text-title: 1.25rem;
+  --text-body: 1rem;
+  --text-ui: 0.9375rem;
+  --text-small: 0.875rem;
+  --text-caption: 0.8125rem;
+
+  /* 8px spacing system */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 48px;
+  --space-7: 64px;
+  --space-8: 96px;
+  --space-9: 128px;
+  --section-gap: var(--space-9);
+
+  /* Radii & layout */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-pill: 9999px;
+  --container-max: 1380px;
+  --grid-gap: var(--space-4);
+
+  /* Motion tokens */
+  --motion-dur-fast: 180ms;
+  --motion-dur-mid: 260ms;
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
