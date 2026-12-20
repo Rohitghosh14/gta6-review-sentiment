@@ -8,7 +8,11 @@
 
 From `51,385` scraped Metacritic rows (`50,801` cleaned across negative `0-3`, mixed `4-6`, positive `7-10`), DistilBERT (`0.701` macro F1) matched TF-IDF + Logistic Regression (`0.703`) on the English test set (`7,824` reviews), while multilingual DistilBERT lifted Spanish on the all-language test set (`10,156` reviews) from **0.626 to 0.687 (+0.061; bootstrap range +0.028 to +0.097)** (`0.704` vs `0.693` overall).
 
-Demo video: link to be added
+Demo video:
+
+https://github.com/user-attachments/assets/5a9f6778-33f2-418d-b9d3-8fd2f55d2453
+
+
 
 ```powershell
 uv sync --group app
